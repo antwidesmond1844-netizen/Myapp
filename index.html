@@ -1,19 +1,90 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>My Notes</title>
+<title>Round Log</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#0b6e8f">
-<body style="font-family:sans-serif;padding:16px">
-<h1>My Notes</h1>
-<textarea id="n" style="width:100%;height:60vh;font-size:18px"></textarea>
+<style>
+body{font-family:sans-serif;margin:0;padding:16px;background:#f3f6f8;color:#14212b;max-width:520px}
+h1{margin:0 0 4px;font-size:24px}h2{font-size:16px;margin:20px 0 6px}
+p,small{color:#566a78}
+form{display:flex;gap:8px;margin:8px 0}
+input{flex:1;min-width:0;font-size:18px;padding:10px;border:1px solid #b9c8d1;border-radius:6px}
+button{font-size:16px;padding:10px 14px;border:0;border-radius:6px;background:#0b6e8f;color:#fff}
+button.g{background:#6b7f8c}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.c{padding:4px 8px;border-radius:12px;font-size:14px;color:#fff;background:#b3362b}
+.c.m{background:#0b6e8f}.c.h{background:#6a3fb5}
+.box{background:#fff;border:1px solid #d3dee5;border-radius:8px;padding:10px 12px;margin:8px 0}
+.row{display:flex;justify-content:space-between;padding:3px 0}
+#stop{display:none;background:#b3362b;color:#fff;padding:12px;border-radius:8px;font-weight:bold;margin:8px 0}
+</style>
+<body>
+<h1>Round Log</h1>
+<p>Type each crash multiplier after the round ends. This does not predict the next round.</p>
+
+<form id="f">
+<input id="m" type="number" inputmode="decimal" step="0.01" min="1" placeholder="Crash point, e.g. 2.35" required>
+<button>Add</button>
+</form>
+<div class="chips" id="chips"></div>
+<p><button class="g" id="undo" type="button">Undo last</button>
+<button class="g" id="clr" type="button">Clear all</button></p>
+
+<h2>Stats</h2>
+<div class="box" id="stats"></div>
+
+<h2>Does the past predict the next round?</h2>
+<div class="box" id="test"></div>
+
+<h2>My session limit</h2>
+<div id="stop">STOP. You reached your loss limit. Close the game now.</div>
+<form id="g">
+<input id="b" type="number" inputmode="decimal" step="any" placeholder="My result GH₵ (loss as -5)" required>
+<button>Add</button>
+</form>
+<div class="box">
+<div class="row"><span>Net this session</span><b id="net">0</b></div>
+<div class="row"><span>Stop when I lose GH₵</span><input id="lim" type="number" min="1" style="flex:0 0 90px;font-size:16px"></div>
+<button class="g" id="rn" type="button">New session</button>
+</div>
+
 <script>
-const n = document.getElementById("n");
-n.value = localStorage.getItem("note") || "";
-n.oninput = () => localStorage.setItem("note", n.value);
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js");
+const $=id=>document.getElementById(id);
+let S={r:[],net:0,limit:50};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem("rl")||"{}"))}catch(e){}
+function save(){try{localStorage.setItem("rl",JSON.stringify(S))}catch(e){}}
+const pct=(a,b)=>b?(100*a/b).toFixed(1)+"%":"-";
+function row(a,b){return '<div class="row"><span>'+a+'</span><b>'+b+'</b></div>'}
+function render(){
+  const r=S.r,n=r.length;
+  $("chips").innerHTML=r.slice(-30).reverse().map(x=>'<span class="c '+(x>=10?'h':x>=2?'m':'')+'">'+x.toFixed(2)+'x</span>').join("")||"<small>No rounds yet.</small>";
+  const s=[...r].sort((a,b)=>a-b),med=n?s[Math.floor(n/2)]:0;
+  let cur=0,best=0,run=0;
+  r.forEach(x=>{if(x<2){run++;best=Math.max(best,run)}else run=0});
+  for(let i=n-1;i>=0&&r[i]<2;i--)cur++;
+  $("stats").innerHTML=row("Rounds logged",n)+row("Median crash point",n?med.toFixed(2)+"x":"-")+
+    row("Under 2x",pct(r.filter(x=>x<2).length,n))+row("2x or more",pct(r.filter(x=>x>=2).length,n))+
+    row("10x or more",pct(r.filter(x=>x>=10).length,n))+row("Current run under 2x",cur)+row("Longest run under 2x",best);
+  let t=0,hit=0;
+  for(let i=3;i<n;i++)if(r[i-1]<2&&r[i-2]<2&&r[i-3]<2){t++;if(r[i]>=2)hit++}
+  const all=pct(r.filter(x=>x>=2).length,n);
+  $("test").innerHTML=t<10?"<small>Log more rounds. Needs at least 10 cases of three low rounds in a row. Have "+t+".</small>":
+    row("2x or more, after 3 lows in a row",pct(hit,t))+row("2x or more, in all rounds",all)+
+    "<small>These stay close to each other. Past rounds do not make the next one more or less likely to be high.</small>";
+  $("net").textContent=S.net.toFixed(2);$("net").style.color=S.net<0?"#b3362b":"#0b6e8f";
+  $("lim").value=S.limit;
+  $("stop").style.display=S.net<=-S.limit?"block":"none";
 }
+$("f").onsubmit=e=>{e.preventDefault();const v=parseFloat($("m").value);if(v>=1){S.r.push(v);save();$("m").value="";render()}};
+$("g").onsubmit=e=>{e.preventDefault();const v=parseFloat($("b").value);if(!isNaN(v)){S.net+=v;save();$("b").value="";render()}};
+$("undo").onclick=()=>{S.r.pop();save();render()};
+let armed=false;
+$("clr").onclick=()=>{if(!armed){armed=true;$("clr").textContent="Tap again to clear";setTimeout(()=>{armed=false;$("clr").textContent="Clear all"},3000)}else{S.r=[];armed=false;$("clr").textContent="Clear all";save();render()}};
+$("lim").onchange=()=>{S.limit=Math.max(1,parseFloat($("lim").value)||50);save();render()};
+$("rn").onclick=()=>{S.net=0;save();render()};
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js")}
+render();
 </script>
-</body>
+  </body>
